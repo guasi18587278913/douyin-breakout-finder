@@ -46,7 +46,7 @@ sudo install -d -o breakout -g breakout -m 700 /var/lib/douyin-breakout/public
 sudo install -o breakout -g breakout -m 600 /var/lib/douyin-breakout/runs/<研究编号>/research/report.html /var/lib/douyin-breakout/public/sample-report.html
 ```
 
-2026-11-24 选用的是 2026-10-10“AI自媒体”那份精编报告（3 条精选案例，封面内嵌在页面里）。换一份时同样只选精编版，页面上的说明文字没有写死主题。
+2026-11-24 选用的是 2026-10-10“AI自媒体”那份精编报告（3 条精选案例，封面内嵌在页面里）。换一份时同样只选精编版，页面上的说明文字没有写死主题。放好后可运行 `python -m webapp.manage optimize-sample` 把内嵌 Base64 封面图抽成轻量 WebP 存到 `数据目录/public/sample-assets/`（经 `/sample-assets/` 同源提供，`/sample` 与静态封面分别带公开缓存头；即使未预先执行，首次访问 `/sample` 也会自动抽取）。
 
 `deploy/import-approved-providers.py` 是本次获授权的服务器内一次性导入工具，只读取 topic-remix `.env.local` 中两项服务配置（TikHub 可引用它指定的 Key 文件），不移动源文件，不读其他服务凭证，不打印值。今后使用须重新确认新增用途是否已授权。网页管理员可在管理页自行更换独立配置。
 

@@ -9,6 +9,7 @@ import sys
 import time
 from webapp.settings import Settings
 from webapp.db import Database, InvalidInput
+from webapp.sample_assets import optimize_public_sample
 
 STOPPED='已改为手机号登录，邀请链接已无法使用：请让对方先用手机号登录一次，再用 python -m webapp.manage accounts 查到用户编号，用 grant-admin <用户编号> 设为管理员。'
 
@@ -25,11 +26,20 @@ def main(argv=None):
     commands.add_parser('accounts',help='列出封面搭子账号对应的本站用户')
     commands.add_parser('grant-admin',help='把绑定了封面搭子的账号设为管理员').add_argument('user_id')
     commands.add_parser('revoke-admin',help='撤销管理员').add_argument('user_id')
+    commands.add_parser('optimize-sample',help='把公开示例报告里的内嵌封面图抽成轻量 WebP 文件')
     args=parser.parse_args(argv)
     if args.command in ('bootstrap','invite'):
         # 不连数据库，直接报错退出。
         print(STOPPED,file=sys.stderr);return 2
-    settings=Settings.from_env();db=Database(settings)
+    settings=Settings.from_env()
+    if args.command=='optimize-sample':
+        try:summary=optimize_public_sample(settings.data_dir/'public')
+        except (OSError,UnicodeDecodeError,ValueError) as error:
+            print(str(error),file=sys.stderr);return 2
+        print(f"已优化示例报告：HTML {summary['before_html_bytes']} -> {summary['after_html_bytes']} 字节，"
+              f"提取 {summary['images_extracted']} 张图片，当前静态图 {summary['referenced_assets']} 张（共 {summary['total_asset_bytes']} 字节）。")
+        return 0
+    db=Database(settings)
     if args.command=='accounts':
         print('用户编号\t建号时间\t最近登录\t角色\t研究数')
         for row in db.fm_accounts():
