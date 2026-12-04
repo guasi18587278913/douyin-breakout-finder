@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import secrets
+import threading
 import time
 import uuid
 from urllib.parse import urlsplit
@@ -21,6 +22,7 @@ from webapp.db import Database, Conflict, InvalidInput, SETTLING
 from webapp.vault import Secrets
 from webapp.engine import Worker, ROOT, run_dir
 from webapp.credits import AccountGone, Credits, FmClient, FmRejected, FmUnavailable, InsufficientCredits, CODE, STATE
+from webapp.sample_assets import MEDIA_TYPES, SAFE_ASSET_NAME, extract_sample_assets
 from core import StopRun
 from product import simple_brief
 
@@ -148,6 +150,7 @@ def create_app(settings=None,fm_transport=None):
         yield
         if settings.worker_enabled:worker.close()
     app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+    sample_lock=threading.Lock();sample_cache={'key':None,'html':None}
     app.state.db=db;app.state.vault=vault;app.state.worker=worker;app.state.settings=settings;app.state.credits=credits
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=[urlsplit(settings.public_url).hostname])
     @app.middleware('http')
@@ -172,7 +175,8 @@ def create_app(settings=None,fm_transport=None):
             okay=(bool(token) and hmac.compare_digest(token,session['csrf'])) if session else (valid_anonymous(token) and hmac.compare_digest(token,request.cookies.get(anon,'')))
             if not okay:return JSONResponse({'detail':'页面已过期，请刷新后重试。'},status_code=403)
         response=await call_next(request)
-        response.headers['Cache-Control']='no-store'
+        if 'cache-control' not in response.headers:
+            response.headers['Cache-Control']='no-store'
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='no-referrer'
         response.headers['X-Frame-Options']='DENY'
@@ -339,13 +343,36 @@ def create_app(settings=None,fm_transport=None):
         # 不用登录就能看的示例报告：管理员把一份精编版真实报告放到数据目录 public/ 下，网页只读它，不读任何用户的研究目录。
         # 只认精编版（class="report-editorial"）：非精编版会带预算、评论样本和运行细节，也有指向下载文件的相对链接。
         missing=HTMLResponse('<!doctype html><meta charset="utf-8"><title>示例报告</title><p>示例报告暂未提供。<a href="/">返回首页</a></p>',404)
-        try:content=(settings.data_dir/'public'/'sample-report.html').read_text(encoding='utf-8')
+        sample_path=settings.data_dir/'public'/'sample-report.html'
+        try:
+            stat=sample_path.stat()
+            content=sample_path.read_text(encoding='utf-8')
         except (OSError,UnicodeDecodeError):return missing
         if 'class="report-editorial"' not in content:return missing
+        if 'data:image/' in content:
+            cache_key=(stat.st_mtime_ns,stat.st_size)
+            with sample_lock:
+                if sample_cache['key']==cache_key and sample_cache['html'] is not None:
+                    content=sample_cache['html']
+                else:
+                    try:
+                        optimized,_=extract_sample_assets(content,settings.data_dir/'public'/'sample-assets')
+                        sample_cache['key']=cache_key;sample_cache['html']=optimized
+                        content=optimized
+                    except OSError:
+                        pass
         navigation=('<nav class="report-site-nav" aria-label="网站导航" style="display:flex;justify-content:space-between;gap:20px;max-width:1200px;margin:0 auto;padding:24px 30px;font-size:13px">'
                     '<a href="/">← 小号爆款首页</a><a href="/#register">注册，研究你自己的方向 ↗</a></nav>'
                     '<p style="max-width:1200px;margin:0 auto;padding:0 30px 8px;font-size:13px;color:#6b6556">这是一份真实的研究报告示例，数据取自抖音公开作品。</p>')
-        return HTMLResponse(re.sub(r'(<body(?:\s[^>]*)?>)',lambda match:match.group(0)+navigation,content,count=1))
+        rendered=re.sub(r'(<body(?:\s[^>]*)?>)',lambda match:match.group(0)+navigation,content,count=1)
+        return HTMLResponse(rendered,headers={'Cache-Control':'public, max-age=3600'})
+    @app.get('/sample-assets/{filename}')
+    def sample_asset(filename:str):
+        if not SAFE_ASSET_NAME.fullmatch(filename):raise HTTPException(404,'没有找到这个文件。')
+        root=(settings.data_dir/'public'/'sample-assets').resolve()
+        path=(root/filename).resolve()
+        if not path.is_relative_to(root) or not path.is_file():raise HTTPException(404,'没有找到这个文件。')
+        return FileResponse(path,media_type=MEDIA_TYPES.get(path.suffix.lower()),headers={'Cache-Control':'public, max-age=86400'})
     @app.get('/api/admin')
     def admin(request:Request):
         auth(request,True)

@@ -1,4 +1,5 @@
 breakout.zmtgzt.com {
+    encode zstd gzip
     request_body {
         max_size 16KB
     }

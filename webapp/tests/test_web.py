@@ -220,7 +220,9 @@ class WebTests(unittest.TestCase):
         self.assertEqual(response.headers['cache-control'],'no-store')
     def test_public_sample_needs_no_login_and_never_reads_private_runs(self):
         anonymous=self.client
-        self.assertEqual(anonymous.get('/sample').status_code,404)
+        missing=anonymous.get('/sample')
+        self.assertEqual(missing.status_code,404)
+        self.assertEqual(missing.headers['cache-control'],'no-store')
         client,user=self.client_for('owner');job=self.db.enqueue(user['id'],'FDE','all','demo')
         folder=run_dir(self.settings,job['id']);folder.mkdir(parents=True);(folder/'report.html').write_text('<body>PRIVATE REPORT</body>')
         self.assertEqual(anonymous.get('/sample').status_code,404)
@@ -231,7 +233,48 @@ class WebTests(unittest.TestCase):
         response=anonymous.get('/sample')
         self.assertEqual(response.status_code,200);self.assertIn('SAMPLE REPORT',response.text);self.assertNotIn('PRIVATE REPORT',response.text)
         self.assertIn('href="/"',response.text);self.assertIn("script-src 'none'",response.headers['content-security-policy'])
-        self.assertEqual(response.headers['cache-control'],'no-store')
+        self.assertEqual(response.headers['cache-control'],'public, max-age=3600')
+    def test_public_sample_extracts_covers_serves_cached_webp_and_blocks_traversal(self):
+        import base64, re
+        from PIL import Image
+        from webapp.sample_assets import optimize_public_sample
+        public=self.settings.data_dir/'public';public.mkdir()
+        buf=io.BytesIO()
+        Image.new('RGB',(900,1200),(60,120,180)).save(buf,format='JPEG',quality=95)
+        b64=base64.b64encode(buf.getvalue()).decode('ascii')
+        raw_html=f'<html><body class="report-editorial"><img class="selection-cover" src="data:image/jpeg;base64,{b64}" alt="封面"></body></html>'
+        (public/'sample-report.html').write_text(raw_html,encoding='utf-8')
+        response=self.client.get('/sample')
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.headers['cache-control'],'public, max-age=3600')
+        self.assertNotIn('data:image/',response.text)
+        self.assertIn('loading="lazy"',response.text);self.assertIn('decoding="async"',response.text)
+        match=re.search(r'src="(/sample-assets/cover-[a-f0-9]{16}\.webp)"',response.text)
+        self.assertIsNotNone(match,response.text)
+        asset_resp=self.client.get(match.group(1))
+        self.assertEqual(asset_resp.status_code,200)
+        self.assertEqual(asset_resp.headers['content-type'],'image/webp')
+        self.assertEqual(asset_resp.headers['cache-control'],'public, max-age=86400')
+        with Image.open(io.BytesIO(asset_resp.content)) as converted:
+            self.assertEqual(converted.size,(360,480))
+        for bad in ('/sample-assets/missing.webp','/sample-assets/evil.html','/sample-assets/%2e%2e/sample-report.html'):
+            bad_resp=self.client.get(bad)
+            self.assertEqual(bad_resp.status_code,404)
+            self.assertEqual(bad_resp.headers['cache-control'],'no-store')
+        stale=public/'sample-assets'/'cover-0000000000000000.webp';stale.write_bytes(b'stale')
+        from webapp import manage
+        out=io.StringIO()
+        with patch('webapp.manage.Settings.from_env',return_value=self.settings),contextlib.redirect_stdout(out):
+            self.assertEqual(manage.main(['optimize-sample']),0)
+        self.assertIn('已优化示例报告',out.getvalue())
+        self.assertFalse(stale.exists())
+        self.assertNotIn('data:image/',(public/'sample-report.html').read_text(encoding='utf-8'))
+        # Already-optimized HTML is idempotent on repeat runs.
+        summary=optimize_public_sample(public)
+        self.assertEqual(summary['images_extracted'],0)
+        self.assertEqual(summary['referenced_assets'],1)
+        self.assertEqual(self.client.get('/').headers['cache-control'],'no-store')
+        self.assertEqual(self.client.get('/api/bootstrap').headers['cache-control'],'no-store')
     def test_credentials_encrypted_never_returned_even_validation_error(self):
         client,user=self.client_for('owner','admin');key='SYNTHETIC-NOT-A-REAL-API-KEY-12345'
         r=client.post('/api/admin/providers',json={'tikhub_key':key,'deepseek_key':key})
