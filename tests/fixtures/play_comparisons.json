@@ -1,0 +1,27 @@
+{
+  "synthetic_only": true,
+  "as_of": "2026-12-01T00:00:00+00:00",
+  "request": "只按同号可比作品的播放数据判断这条视频是否异常，列出可复算依据、样本局限和可借鉴的选题；同题文章单独看，不推定问价来自视频，也不推定成交或零成交。",
+  "shared_topic": {
+    "title": "面包店用 AI 回差评",
+    "douyin_plays": 30000,
+    "usual_douyin_plays": 3000,
+    "wechat_reads": 800,
+    "usual_wechat_reads": 1000,
+    "owner_quote": "多了 5 个问价的，没记成交"
+  },
+  "cases": [
+    {"name": "bakery_threshold", "title": "面包店用 AI 回差评", "plays": 30000, "baseline": [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000], "expected": {"status": "qualified", "median_plays": 3000, "ratio": 10}},
+    {"name": "bakery_one_extreme_outlier", "title": "面包店用 AI 回差评", "plays": 30000, "baseline": [2800, 2900, 3000, 3000, 3000, 3000, 3100, 3200, 3300, 90000000], "expected": {"status": "qualified", "median_plays": 3000, "ratio": 10}},
+    {"name": "bakery_just_below", "title": "面包店用 AI 回差评", "plays": 29999, "baseline": [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000], "expected": {"status": "below_threshold", "median_plays": 3000, "ratio": 9.999666666666666}},
+    {"name": "likes_are_not_plays", "title": "面包店用 AI 回差评", "plays": null, "likes": 30000, "baseline": [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000], "expected": {"status": "pending", "median_plays": null, "ratio": null}},
+    {"name": "missing_comparison_with_likes", "title": "面包店用 AI 回差评", "plays": 30000, "baseline": [null, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000], "expected": {"status": "pending", "median_plays": null, "ratio": null}},
+    {"name": "too_little_history", "title": "面包店用 AI 回差评", "plays": 30000, "baseline": [3000, 3000, 3000, 3000, 3000], "expected": {"status": "pending", "median_plays": null, "ratio": null}},
+    {"name": "limited_history", "title": "面包店用 AI 回差评", "plays": 30000, "baseline": [3000, 3000, 3000, 3000, 3000, 3000], "expected": {"status": "limited", "median_plays": 3000, "ratio": 10}},
+    {"name": "incomplete_history", "title": "面包店用 AI 回差评", "plays": 30000, "baseline": [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000], "coverage": false, "expected": {"status": "pending", "median_plays": null, "ratio": null}},
+    {"name": "woodwork_normal", "title": "木工修复一张旧椅子", "plays": 5500, "baseline": [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000], "expected": {"status": "below_threshold", "median_plays": 3000, "ratio": 1.8333333333333333}},
+    {"name": "cooking_even_median", "title": "电饭煲做一锅杂粮饭", "plays": 5500, "baseline": [100, 200, 300, 400, 500, 600, 700, 800, 900, 999999], "expected": {"status": "qualified", "median_plays": 550, "ratio": 10}},
+    {"name": "zero_plays_observed", "title": "木工修复一张旧椅子", "plays": 0, "baseline": [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000], "expected": {"status": "below_threshold", "median_plays": 3000, "ratio": 0}},
+    {"name": "zero_median", "title": "电饭煲做一锅杂粮饭", "plays": 5500, "baseline": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "expected": {"status": "pending", "median_plays": 0, "ratio": null}}
+  ]
+}
