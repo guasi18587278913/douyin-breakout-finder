@@ -3,7 +3,7 @@ import html
 import math
 import re
 from datetime import datetime, timezone, timedelta
-from core import read_json, stamp
+from core import read_json, score, stamp
 from cover_cache import valid_cached
 
 E = lambda x: html.escape(str(x), quote=True)
@@ -82,7 +82,11 @@ def card(store, vid, covers, compact_row=False):
     for label, value in [('这条作品播放量', r['play_count']), ('账号正常播放量', r['median_plays'])]:
         width = value / maximum * 100
         out += '<div class="selection-bar-row"><div><span>%s</span><span>%s 次</span></div><div class="selection-track"><span style="width:%.5f%%"></span></div></div>' % (label, number(value), width)
-    out += '</div><p><b>账号正常播放量怎么来的？</b><br>参考同一作者附近发布的 %s 条作品。按播放量排序，取中间水平，减少偶尔一条高播放作品的影响。全部为采集时累计播放，发布时间和发布后经过的天数可能不同。</p><div class="scroll"><table><thead><tr><th>参考作品</th><th>发布日期</th><th>播放量</th></tr></thead><tbody>' % len(r.get('baseline', []))
+    out += '</div><p><b>账号正常播放量怎么来的？</b><br>参考同一作者附近发布的 %s 条作品。目标本身不参与对照；按发布时间的距离选择，不因播放高低剔除作品，再取播放量的中间水平，减少偶尔一条高播放作品的影响。</p>' % len(r.get('baseline', []))
+    calculation = score(v, r.get('baseline', []), store.state['stats'], store.config,
+                        as_of=stamp(store.state['as_of']))
+    out += '<p>%s</p>' % E(calculation['reason'])
+    out += '<p>全部为采集时累计播放，未对齐相同发布后时长；同作者近邻也不保证同题材，未核实投流。播放异常不能证明选题造成播放增长、问价或成交。</p><div class="scroll"><table><thead><tr><th>参考作品</th><th>发布日期</th><th>播放量</th></tr></thead><tbody>'
     for b in r.get('baseline', []):
         title = E(original_title(b))
         if not demo:
@@ -110,7 +114,10 @@ def render_selection(store, story):
     if not isinstance(covers, dict):
         covers = {}
     collected = datetime.fromtimestamp(stamp(store.state['as_of']), timezone(timedelta(hours=8))).strftime('%Y-%m-%d %H:%M')
-    out = '<section class="selection-report"><header class="selection-header" id="overview"><p class="selection-kicker">选题研究 · '+E(collected[:10])+'</p><h1 class="selection-title">'+E(story['topic_label'])+'<span>小号爆款研究报告</span></h1></header><section class="selection-intro">'
+    topic = story['topic_label'] if story else store.config['topic']
+    out = '<section class="selection-report"><header class="selection-header" id="overview"><p class="selection-kicker">选题研究 · '+E(collected[:10])+'</p><h1 class="selection-title">'+E(topic)+'<span>小号爆款研究报告</span></h1></header><section class="selection-intro">'
+    if not story:
+        return out + '<p class="selection-incomplete">研究依据已变化，旧正文已撤回。现有数据和原稿均已保留，请完成核验并重新生成解读。</p></section></section>'
     intro = story['intro'] if story['cases'] else empty_intro(store)
     out += ''.join('<p>'+E(p)+'</p>' for p in intro)
     if story['status'] != 'complete':

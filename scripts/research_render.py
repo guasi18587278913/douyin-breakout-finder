@@ -16,7 +16,7 @@ def refs(video_ids,candidates,demo):
 def narrative(store):
     state=report_state(store);s=store.state;c=store.config;story=state['story'];demo=s.get('demo',False)
     from selection_report import FORMAT
-    if story and story.get('format') == FORMAT:
+    if (s.get('research') or {}).get('format') == FORMAT:
         from selection_render import render_selection
         return render_selection(store, story)
     selected=[r for r in s['results'].values() if r['status'] in ('qualified','limited')]

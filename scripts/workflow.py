@@ -437,33 +437,57 @@ def get_stats(store, client, ids):
 
 
 def verification_fingerprint(store, target, result):
-    """Keep an immutable identity/statistics snapshot; result.target can alias candidates."""
+    """Bind reuse to today's effective comparison, not just the recorded IDs.
+
+    Another candidate can extend the same author's history. Re-select before
+    hashing so new nearer neighbors, changed dates/owners and lost coverage
+    withdraw stale cards even before verify runs again. Irrelevant older posts
+    do not invalidate a comparison or cause more data requests.
+    """
     ids = [target['id']] + [v['id'] for v in result.get('baseline', [])]
-    return digest({'target': {k: target.get(k) for k in ('id', 'author_id', 'followers', 'published_at', 'is_top')},
+    history = store.state['authors'].get(result.get('history_key'))
+    comparison = None
+    if history:
+        baseline = select_baseline(target, history['videos'].values(), store.config, stamp(store.state['as_of']))
+        comparison = {'history_key': result.get('history_key'), 'author_id': history.get('author_id'),
+                      'listed': target['id'] in history['videos'],
+                      'coverage': history_sufficient(target, baseline, history, store.config),
+                      'baseline': [{k: v.get(k) for k in ('id', 'author_id', 'published_at')}
+                                   for v in baseline]}
+        ids += [v['id'] for v in baseline]
+    return digest({'as_of': store.state['as_of'], 'comparison': comparison,
+                   'target': {k: target.get(k) for k in ('id', 'author_id', 'followers', 'published_at', 'is_top')},
                    'criteria': {k: store.config.get(k) for k in ('max_followers', 'min_ratio', 'baseline_count',
                                 'min_baseline_count', 'comparison_window_days', 'min_age_days')},
                    'statistics': {vid: store.state['stats'].get(vid) for vid in ids}})
 
 
-def refresh_changed_results(store):
-    """A bulk refresh can also change comparisons of already completed cases."""
+def refresh_changed_results(store, *, save=True):
+    """Recompute stale comparisons from current saved inputs, without requests.
+
+    A missing history invalidates a prior success too. Previously evaluated
+    pending comparisons can recover when their saved evidence changes; queued
+    candidates without a comparison fingerprint still wait for normal verify.
+    """
     changed = False
     for vid, previous in list(store.state['results'].items()):
-        if previous.get('status') not in ('qualified', 'limited', 'below_threshold'): continue
+        evaluated = previous.get('status') in ('qualified', 'limited', 'below_threshold')
+        if not evaluated and not (previous.get('status') == 'pending' and previous.get('verification_fingerprint')): continue
         target = store.state['candidates'].get(vid)
         if not target or previous.get('verification_fingerprint') == verification_fingerprint(store, target, previous): continue
         history_key = previous.get('history_key')
         history = store.state['authors'].get(history_key)
-        if not history or history.get('author_id') != target.get('author_id'): continue
-        baseline = select_baseline(target, history['videos'].values(), store.config, stamp(store.state['as_of']))
+        available = bool(history and history.get('author_id') == target.get('author_id'))
+        baseline = select_baseline(target, history['videos'].values(), store.config, stamp(store.state['as_of'])) if available else []
         current = score(target, baseline, store.state['stats'], store.config,
-                        listed=vid in history['videos'], coverage=history_sufficient(target, baseline, history, store.config),
+                        listed=bool(available and vid in history['videos']),
+                        coverage=bool(available and history_sufficient(target, baseline, history, store.config)),
                         as_of=stamp(store.state['as_of']))
         current['history_key'] = history_key
         current['verification_fingerprint'] = verification_fingerprint(store, target, current)
         store.state['results'][vid] = current
         changed = True
-    if changed: store.save()
+    if changed and save: store.save()
 
 
 def verification_batch_size(store):

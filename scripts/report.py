@@ -1,4 +1,5 @@
 """Local HTML/CSV output. Never interpolate remote text as markup."""
+import copy
 import csv
 import html
 import json
@@ -6,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from core import atomic_json, now
-from workflow import keyword_quality
+from workflow import keyword_quality, refresh_changed_results
 from research import report_state
 from research_render import narrative
 
@@ -48,6 +49,12 @@ def write_csv(path, headers, rows):
     temp.replace(path)
 
 def render(store, write=True):
+    if not write:
+        # Auditing must use the same current comparisons without changing the
+        # caller's state or any saved evidence while rebuilding expected HTML.
+        store = copy.copy(store)
+        store.state = copy.deepcopy(store.state)
+    refresh_changed_results(store, save=write)
     s, c = store.state, store.config
     demo = s.get('demo', False)
     results = sorted(s['results'].values(), key=lambda r: r.get('ratio') or -1, reverse=True)
@@ -58,11 +65,11 @@ def render(store, write=True):
     failures = [e for e in store.events if e['event'] == 'failed']
     research=report_state(store)
     from selection_report import FORMAT, eligible_ids, delivery_target
-    editorial = bool(research['story'] and research['story'].get('format') == FORMAT)
+    editorial = (s.get('research') or {}).get('format') == FORMAT
     eligible = eligible_ids(store) if editorial else set()
     summary = {
         'report_format':FORMAT if editorial else 'research-v1',
-        'featured_count':len(research['story'].get('cases', {})) if editorial else 0,
+        'featured_count':len(research['story'].get('cases', {})) if editorial and research['story'] else 0,
         'research_status':research['status'], 'report_complete':research['status']=='complete',
         'review_pending_count':research['review_pending_count'],
         'generated_at': now(), 'as_of': s['as_of'], 'demo': demo, 'topic': c['topic'],
@@ -142,7 +149,7 @@ def render(store, write=True):
     if editorial:
         css += (Path(__file__).resolve().parents[1] / 'assets/selection-report.css').read_text(encoding='utf-8')
     banner = '<div class="notice demo"><b>离线演示：全部为合成数据。</b>未联网，未读取密钥，没有真实 API 费用。示例链接不指向真实抖音视频。</div>' if demo else ''
-    content = '''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>''' + E(research['story']['topic_label'] if editorial else c['topic']) + ''' · 小号爆款报告</title><style>''' + css + '''</style></head><body''' + (' class="report-editorial"' if editorial else '') + '''><main>''' + banner
+    content = '''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>''' + E(research['story']['topic_label'] if editorial and research['story'] else c['topic']) + ''' · 小号爆款报告</title><style>''' + css + '''</style></head><body''' + (' class="report-editorial"' if editorial else '') + '''><main>''' + banner
     content += narrative(store)
     if not editorial:
         content += '<details class="data-appendix"><summary>查看统计明细、筛选口径与费用记录</summary>'

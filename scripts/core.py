@@ -300,15 +300,28 @@ def score(target, baseline, stats, c, *, listed=True, coverage=True, as_of=None)
     if missing:
         result['missing_stats'] = missing
         return reject('pending', '目标或对照播放量缺失；未将缺失当作零')
-    plays = stats[target['id']]['play_count']
-    values = [stats[v['id']]['play_count'] for v in baseline]
+    plays = number(stats[target['id']]['play_count'])
+    values = [number(stats[v['id']]['play_count']) for v in baseline]
     mid = statistics.median(values)
     result.update(play_count=plays, median_plays=mid,
-                  baseline_plays={v['id']: stats[v['id']]['play_count'] for v in baseline})
+                  baseline_plays={v['id']: value for v, value in zip(baseline, values)})
+    def display(value):
+        return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+    ordered = sorted(values)
+    center = len(ordered) // 2
+    if len(ordered) % 2:
+        middle = '排序后第 %s 条为 %s' % (center + 1, display(ordered[center]))
+    else:
+        middle = '排序后第 %s、%s 条取平均：(%s + %s) ÷ 2 = %s' % (
+            center, center + 1, display(ordered[center - 1]), display(ordered[center]), display(mid))
+    basis = '同作者 %s 条对照，%s。' % (len(baseline), middle)
     if mid == 0:
-        return reject('pending', '对照中位数为零，不计算无限倍数')
+        return reject('pending', '对照中位数为零，不计算无限倍数。' + basis)
     result['ratio'] = plays / mid
+    basis += '目标播放 %s ÷ 账号正常播放量 %s = %s 倍；门槛为 %s 倍（含等于）。' % (
+        display(plays), display(mid), display(result['ratio']), c['min_ratio'])
     if result['ratio'] < float(c['min_ratio']):
-        return reject('below_threshold', '未达到设定的播放倍数')
+        return reject('below_threshold', '未达到设定的播放倍数。' + basis)
     return reject('limited' if result['limited_sample'] else 'qualified',
-                  '达到倍数，但对照少于期望数量' if result['limited_sample'] else '达到本次筛选标准')
+                  ('达到倍数，但对照少于期望的 %s 条。' % c['baseline_count']
+                   if result['limited_sample'] else '达到本次筛选标准。') + basis)

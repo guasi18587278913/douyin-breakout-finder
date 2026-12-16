@@ -247,9 +247,19 @@ def report_state(store):
     s=store.state;story=s.get('research')
     awaiting=sum(v['review']['decision'] in ('unsure','pending') for v in s['candidates'].values())
     valid=bool(story and story.get('data_hash')==digest({'candidates':s['candidates'],'results':s['results']}) and story.get('evidence_hash')==evidence_hash(store,story.get('cases',{})))
-    from selection_report import FORMAT, completion_hash
+    from selection_report import FORMAT, completion_hash, eligible_ids
     if valid and story.get('format') == FORMAT:
-        valid = story.get('completion_hash') == completion_hash(store)
+        from workflow import verification_fingerprint
+        # The request/statistics hash alone cannot see history-only changes.
+        # Check saved comparison proofs as well, without invalidating unchanged
+        # reports solely because a new hash format was introduced.
+        current = all(vid in s['candidates'] and r.get('verification_fingerprint') ==
+                      verification_fingerprint(store, s['candidates'][vid], r)
+                      for vid, r in s['results'].items()
+                      if r.get('status') in ('qualified', 'limited', 'below_threshold')
+                      or r.get('verification_fingerprint'))
+        valid = (story.get('completion_hash') == completion_hash(store)
+                 and current and set(story.get('cases', {})) <= eligible_ids(store))
     if not valid:return {'status':'awaiting_analysis','label':'研究尚未完成','review_pending_count':awaiting,'story':None}
     complete=story.get('status')=='complete'
     return {'status':'complete' if complete else 'partial','label':('选题解读报告' if story.get('format')==FORMAT else '研究报告') if complete else '阶段报告 · 证据待补',
