@@ -138,11 +138,12 @@ class ReportRevalidationTests(unittest.TestCase):
 
     def run_cli(self, store, label='cli'):
         before = original_inputs(store)
-        environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+        # The CLI prints Chinese JSON to a pipe, which can default to CP1252 on Windows.
+        environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONIOENCODING='utf-8')
         environment.pop('TIKHUB_API_KEY', None)
         process = subprocess.run([sys.executable, '-S', '-c', CLI_BOOTSTRAP,
                                   str(ROOT / 'scripts/run.py'), str(store.root)],
-                                 cwd=self.root, env=environment, capture_output=True, text=True, timeout=20)
+                                 cwd=self.root, env=environment, capture_output=True, encoding='utf-8', timeout=20)
         (self.root / (label + '.log')).write_text(process.stdout + process.stderr, encoding='utf-8')
         self.assertEqual(process.returncode, 0, process.stderr)
         current = Store(store.root)
